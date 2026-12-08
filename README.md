@@ -151,6 +151,8 @@ Skrip menghapus service dan cluster ECS, task definition, ALB, target group, sec
 serta log group. Resource bawaan lab (`MonolithicAppServer`, `supplierdb`, `PipelineRole`, `LabVPC`) tidak disentuh.
 Detail dan cara memeriksa hasilnya ada di [docs/deployment-plan.md](docs/deployment-plan.md#cleanup).
 
+Seluruh resource (ECS service, task definition, cluster, ALB, target group, security group, dan repository ECR) telah dihapus dengan scripts/cleanup.sh. Bucket S3 inventory-items-153623681794 dan log group /ecs/inventory-api tidak dapat dihapus karena role voclabs di AWS Academy tidak memiliki izin s3:DeleteObject, s3:PutLifecycleConfiguration, logs:DeleteLogGroup, dan logs:PutRetentionPolicy. Keduanya hanya berisi beberapa objek JSON dan log kecil, sehingga biayanya dapat diabaikan.
+
 ## Riwayat
 
 Tahap Week 12 (desain dan setup) memakai AWS Academy Cloud Foundations Sandbox dengan Lambda Function URL dan S3.
