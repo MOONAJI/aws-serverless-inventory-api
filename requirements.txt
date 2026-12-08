@@ -1,0 +1,2 @@
+# Runtime dependencies for the container image (the Lambda runtime already includes boto3).
+boto3>=1.34,<2

@@ -1,8 +1,20 @@
-# AWS-provided Lambda base image for Python 3.12 (includes boto3 and the Lambda runtime interface client).
-FROM public.ecr.aws/lambda/python:3.12
+# Inventory API container for ECS Fargate (served behind an Application Load Balancer).
+# Base image from the ECR Public mirror of Docker Official Images (avoids Docker Hub pull limits).
+FROM public.ecr.aws/docker/library/python:3.12-slim
 
-# Application code only; no extra dependencies are needed.
-COPY app/ ${LAMBDA_TASK_ROOT}/app/
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PORT=8080
 
-# Handler: module app/handler.py, function lambda_handler
-CMD ["app.handler.lambda_handler"]
+WORKDIR /srv
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+
+COPY app/ app/
+
+# Run as an unprivileged user.
+RUN useradd --system --uid 10001 appuser
+USER appuser
+
+EXPOSE 8080
+CMD ["python", "-m", "app.server"]
