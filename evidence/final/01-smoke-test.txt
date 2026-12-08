@@ -1,0 +1,27 @@
+
+### POST /items (create)
+{"item_id": "b36a3224-e6be-4468-81e6-e0351b8f3e08", "name": "Oscilloscope", "category": "Lab equipment", "quantity": 3, "location": "Lab 2", "min_stock": 1, "updated_at": "2026-12-08T11:05:33+00:00"}
+HTTP 201
+
+### GET /items/b36a3224-e6be-4468-81e6-e0351b8f3e08 (read)
+{"item_id": "b36a3224-e6be-4468-81e6-e0351b8f3e08", "name": "Oscilloscope", "category": "Lab equipment", "quantity": 3, "location": "Lab 2", "min_stock": 1, "updated_at": "2026-12-08T11:05:33+00:00"}
+HTTP 200
+
+### PUT /items/b36a3224-e6be-4468-81e6-e0351b8f3e08 (update quantity to 2)
+{"item_id": "b36a3224-e6be-4468-81e6-e0351b8f3e08", "name": "Oscilloscope", "category": "Lab equipment", "quantity": 2, "location": "Lab 2", "min_stock": 1, "updated_at": "2026-12-08T11:05:36+00:00"}
+HTTP 200
+
+### GET /items (list, bonus)
+{"items": [{"item_id": "b36a3224-e6be-4468-81e6-e0351b8f3e08", "name": "Oscilloscope", "category": "Lab equipment", "quantity": 2, "location": "Lab 2", "min_stock": 1, "updated_at": "2026-12-08T11:05:36+00:00"}], "count": 1}
+HTTP 200
+
+### DELETE /items/b36a3224-e6be-4468-81e6-e0351b8f3e08 (delete)
+{"deleted": "b36a3224-e6be-4468-81e6-e0351b8f3e08"}
+HTTP 200
+
+### GET /items/b36a3224-e6be-4468-81e6-e0351b8f3e08 after delete (expect 404)
+HTTP 404
+
+### POST /items without name (expect 400)
+{"error": "validation failed", "details": ["name is required"]}
+HTTP 400

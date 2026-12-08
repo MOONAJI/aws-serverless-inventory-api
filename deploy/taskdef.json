@@ -1,0 +1,31 @@
+{
+  "family": "inventory-api",
+  "requiresCompatibilities": ["FARGATE"],
+  "networkMode": "awsvpc",
+  "cpu": "256",
+  "memory": "512",
+  "executionRoleArn": "arn:aws:iam::153623681794:role/PipelineRole",
+  "taskRoleArn": "arn:aws:iam::153623681794:role/PipelineRole",
+  "containerDefinitions": [
+    {
+      "name": "inventory-api",
+      "image": "153623681794.dkr.ecr.us-east-1.amazonaws.com/inventory-api:v1",
+      "essential": true,
+      "portMappings": [{ "containerPort": 8080, "protocol": "tcp" }],
+      "environment": [
+        { "name": "BUCKET_NAME", "value": "inventory-items-153623681794" },
+        { "name": "AWS_REGION", "value": "us-east-1" },
+        { "name": "PORT", "value": "8080" }
+      ],
+      "logConfiguration": {
+        "logDriver": "awslogs",
+        "options": {
+          "awslogs-group": "/ecs/inventory-api",
+          "awslogs-region": "us-east-1",
+          "awslogs-stream-prefix": "api",
+          "awslogs-create-group": "true"
+        }
+      }
+    }
+  ]
+}
