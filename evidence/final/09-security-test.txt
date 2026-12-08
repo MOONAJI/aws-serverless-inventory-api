@@ -1,0 +1,31 @@
+=== 1. Akses langsung ke container (melewati load balancer) harus GAGAL ===
+IP publik task: 32.198.11.250
+DIBLOKIR: koneksi timeout (exit 28)
+=== 2. Lewat load balancer harus BERHASIL ===
+{"status": "ok"}
+HTTP 200
+=== 3. Objek S3 tanpa kredensial harus DITOLAK ===
+HTTP 403
+{
+    "BlockPublicAcls": true,
+    "IgnorePublicAcls": true,
+    "BlockPublicPolicy": true,
+    "RestrictPublicBuckets": true
+}
+=== 4. Aturan security group ===
+--------------------------------------------------------------------
+|                      DescribeSecurityGroups                      |
++--------------------+-------+------------+------------------------+
+|  inventory-alb-sg  |  80   |  0.0.0.0/0 |  None                  |
+|  inventory-task-sg |  8080 |  None      |  sg-0e98eedc2818ebaae  |
++--------------------+-------+------------+------------------------+
+=== 5. Validasi input ===
+quantity negatif   -> 400
+JSON rusak         -> 400
+body > 64 KB       -> 413
+rute tidak dikenal -> 404
+metode tidak sah   -> 405
+=== 6. Tidak ada kredensial di repositori ===
+Tidak ditemukan kredensial
+=== 6. Tidak ada kredensial di repositori ===
+Tidak ditemukan kredensial

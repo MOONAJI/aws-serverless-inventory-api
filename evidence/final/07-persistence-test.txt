@@ -1,0 +1,16 @@
+=== 1. Buat barang ===
+{"item_id": "5ecd1858-7ae1-4093-b33c-d99b1e80acc7", "name": "Persistence Test Scope", "category": "Lab equipment", "quantity": 5, "location": "Lab 3", "min_stock": 1, "updated_at": "2026-12-08T11:08:20+00:00"}
+item_id=5ecd1858-7ae1-4093-b33c-d99b1e80acc7
+2026-12-08 18:08:21        209 5ecd1858-7ae1-4093-b33c-d99b1e80acc7.json
+=== 2. Task yang berjalan SEBELUM restart ===
+600eb319bab74977bdd07dd823ba18c5
+6ea6bd90e9284032aea94a4b63688b05
+=== 3. Ganti semua container (force new deployment) ===
+"PRIMARY"
+STABLE
+=== 4. Task yang berjalan SESUDAH restart (ID harus berbeda) ===
+c37458a8c5234abda9dd7dd4b27dc638
+cbaf993a79584240b8356d3ccedaa1bc
+=== 5. Baca barang yang sama ===
+{"item_id": "5ecd1858-7ae1-4093-b33c-d99b1e80acc7", "name": "Persistence Test Scope", "category": "Lab equipment", "quantity": 5, "location": "Lab 3", "min_stock": 1, "updated_at": "2026-12-08T11:08:20+00:00"}
+HTTP 200
