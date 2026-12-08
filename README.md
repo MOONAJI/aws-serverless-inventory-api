@@ -1,176 +1,157 @@
-# Inventory API: layanan inventaris serverless di AWS
+# Inventory API di AWS
 
-Proyek individu mata kuliah Komputasi Awan (Week 12: Desain & Setup AWS).
+Proyek individu mata kuliah Komputasi Awan: perancangan, deployment, dan pengujian layanan inventaris di AWS.
 Author: `Rian Prasetya Munaji | 24/545573/TK/60702`
 
-![Diagram arsitektur](docs/architecture.png)
+![Diagram arsitektur as-built](docs/architecture-asbuilt.png)
 
-*Diagram di atas adalah arsitektur rancangan (API Gateway, Lambda container image dari ECR, DynamoDB). Di AWS Academy Cloud Foundations Sandbox, ketiga layanan itu tidak diizinkan sehingga diganti dengan alternatif yang memakai arsitektur yang sama; lihat bagian "Desain awal dan layanan pengganti".*
+*Diagram di atas adalah arsitektur akhir yang benar-benar berjalan (as-built) di AWS Academy Lab Project.
+Arsitektur rancangan awal ada di [docs/architecture.png](docs/architecture.png).*
 
 ## Apa yang dibangun
 
-Proyek ini adalah **layanan pencatat stok barang (inventaris) yang berjalan di AWS dan bisa diakses lewat internet**.
-Pengguna atau program lain dapat menambah barang, melihat data barang, mengubah jumlah stok, dan menghapus barang
-dengan mengirim permintaan HTTP ke alamat tertentu. Layanan ini berbentuk **API** (kumpulan alamat web beserta aturannya),
-bukan aplikasi dengan tampilan, karena tujuan tugas ini adalah merancang arsitektur cloud dan membuktikan bahwa
-infrastruktur awalnya berjalan.
+Layanan API untuk mencatat stok barang (inventaris), misalnya peralatan laboratorium. Pengguna dapat menambah barang,
+melihat datanya, mengubah jumlah stok atau lokasi, dan menghapusnya lewat permintaan HTTP.
 
-Contoh: mengirim `POST /items` dengan isi `{"name": "Oscilloscope", "quantity": 3}` akan mencatat barang baru,
-lalu `GET /items/{item_id}` mengembalikan data barang itu.
+Aplikasi dikemas sebagai **container Docker**, disimpan di **Amazon ECR**, dan dijalankan sebagai **dua task ECS Fargate**
+di belakang **Application Load Balancer**. Data setiap barang disimpan sebagai objek JSON di **Amazon S3**, sehingga data
+tidak hilang walau container diganti atau mati.
 
-Layanan ini **serverless**: tidak ada server atau database yang harus dinyalakan terus-menerus. Kode hanya berjalan ketika
-ada permintaan masuk, sehingga biayanya sangat kecil.
+## Layanan AWS yang digunakan
 
-## Track yang dipilih
-
-**Track C (Serverless)** dengan **elemen Track B (Docker)**. Dua layanan direncanakan:
-
-| Layanan | Status | Fungsi |
+| Layanan | Resource | Peran |
 | --- | --- | --- |
-| `inventory-api` | Dibangun dan di-deploy | API CRUD untuk data barang |
-| `stock-alert` | Hanya direncanakan | Memberi notifikasi saat `quantity` di bawah `min_stock` |
+| Amazon ECR | repository `inventory-api`, image `v1` | Menyimpan image Docker aplikasi |
+| Amazon ECS (Fargate) | cluster `inventory-cluster`, service `inventory-api` (2 task) | Menjalankan container tanpa mengelola server; mengganti task yang mati secara otomatis |
+| Elastic Load Balancing | ALB `inventory-alb`, target group `inventory-tg`, listener HTTP :80 | Pintu masuk publik; membagi request ke 2 task dan memeriksa kesehatan lewat `GET /health` |
+| Amazon S3 | bucket `inventory-items-<account-id>` | Penyimpanan data persisten: `items/<item_id>.json` |
+| Amazon VPC | `LabVPC`, Public Subnet 1 (us-east-1a) dan 2 (us-east-1b), 2 security group | Jaringan; task tersebar di dua Availability Zone |
+| AWS IAM | role `PipelineRole` (bawaan lab) | Task execution role dan task role: tarik image dari ECR, tulis log, akses S3 |
+| Amazon CloudWatch Logs | log group `/ecs/inventory-api` | Log akses dan error aplikasi |
 
-## Desain awal dan layanan pengganti
+## Rancangan awal dan layanan pengganti
 
-Lingkungan yang dipakai adalah **AWS Academy Cloud Foundations Sandbox** (region us-east-1). Tiga layanan dari desain awal
-ternyata **tidak diizinkan** di sandbox ini (`AccessDeniedException` saat membuat resource), sehingga diganti dengan
-alternatif yang tersedia. **Arsitekturnya tetap sama**: pintu masuk HTTPS → fungsi Lambda → penyimpanan data.
+Arsitektur dirancang sebagai serverless (API Gateway, Lambda, DynamoDB). Di AWS Academy Lab Project, layanan yang diizinkan
+dibatasi untuk proyek microservices berbasis container, sehingga beberapa layanan diganti. Pola arsitekturnya tetap sama:
+**pintu masuk HTTP → komputasi yang menjalankan kode yang sama → penyimpanan terkelola**.
 
-| Peran | Desain awal | Yang dipakai | Alasan |
+| Peran | Rancangan | As-built | Alasan |
 | --- | --- | --- | --- |
-| Pintu masuk HTTPS | API Gateway (HTTP API) | **Lambda Function URL** | `apigateway:POST` ditolak |
-| Penyimpanan data | DynamoDB (`InventoryItems`) | **Amazon S3** (bucket `inventory-items-<account-id>`) | `dynamodb:CreateTable` ditolak |
-| Registry image | ECR + Lambda container image | **Lambda paket zip**; image Docker di-build dan diuji di laptop | `ecr:CreateRepository` ditolak |
+| Pintu masuk | API Gateway (HTTP API) | Application Load Balancer | `apigateway:POST` ditolak |
+| Komputasi | AWS Lambda | ECS Fargate | Tidak ada LabRole dan `iam:CreateRole` ditolak, jadi tidak ada role untuk Lambda |
+| Penyimpanan | DynamoDB | Amazon S3 | `dynamodb:CreateTable` ditolak |
+| Registry image | ECR | ECR | Diizinkan, dipakai sesuai rancangan |
 
-Kode mendukung kedua penyimpanan: Lambda memakai DynamoDB jika variabel `TABLE_NAME` diisi, dan S3 jika `BUCKET_NAME` diisi.
-Di sandbox ini yang dipakai `BUCKET_NAME`. Bukti penolakan ada di `evidence/`.
+Bukti penolakan: `evidence/final/00-access-denied-lab.png`. Tambahan: `s3:PutBucketVersioning` juga ditolak, sehingga
+versioning S3 tidak diaktifkan; pemulihan diuji di lapisan container (ECS).
 
-## Peran tiap komponen
+Kode tidak perlu ditulis ulang. `app/server.py` mengubah setiap request HTTP menjadi event berformat sama dengan
+API Gateway/Lambda (payload 2.0) lalu memanggil `lambda_handler`. `app/repository.py` mendukung DynamoDB (`TABLE_NAME`)
+dan S3 (`BUCKET_NAME`).
 
-| Komponen | Peran dalam sistem |
-| --- | --- |
-| **Klien** (curl / `smoke-test.sh`) | Pihak yang mengirim permintaan ke API. |
-| **Lambda Function URL** | Pintu masuk publik berbasis HTTPS milik Lambda (pengganti API Gateway). Meneruskan semua permintaan ke fungsi `inventory-api`. |
-| **Lambda** (`inventory-api`, Python 3.12) | Menjalankan kode aplikasi: membaca metode dan path, memvalidasi isi permintaan, lalu membaca atau menulis data. Hanya aktif saat ada permintaan. |
-| **Amazon S3** (bucket `inventory-items-<account-id>`) | Menyimpan data barang, satu objek JSON per barang: `items/<item_id>.json` (pengganti DynamoDB). |
-| **IAM LabRole** | Peran yang sudah disediakan sandbox dan dipakai Lambda untuk mengakses S3 dan CloudWatch Logs. |
-| **CloudWatch Logs** | Menyimpan log eksekusi fungsi untuk pengecekan dan pencarian error. |
-| **Laptop (WSL: AWS CLI + Docker)** | Tempat tes unit dijalankan, paket zip dibuat dan di-deploy, serta Docker image di-build dan diuji secara lokal. |
+## Endpoint API
 
-## Cara kerja
-
-**Alur permintaan (setiap kali API dipanggil):**
-
-1. Klien mengirim permintaan HTTPS ke Lambda Function URL.
-2. Function URL meneruskan permintaan ke fungsi Lambda `inventory-api` (format event payload 2.0).
-3. Lambda memvalidasi data, lalu membaca atau menulis objek `items/<item_id>.json` di S3.
-4. Hasil dalam format JSON dikembalikan ke klien.
-
-**Alur deploy:**
-
-1. Di laptop, folder `app/` dikemas menjadi zip lalu dibuat menjadi fungsi Lambda dengan LabRole sebagai peran eksekusi.
-2. Function URL dibuat untuk fungsi itu dengan izin akses publik.
-3. Docker image dibangun dari `Dockerfile` dan diuji jalan di laptop (elemen Track B), karena ECR tidak tersedia.
-
-## Entitas data
-
-Entitas `item`, kunci `item_id` (string, UUID).
-
-| Field | Tipe | Keterangan |
-| --- | --- | --- |
-| `item_id` | string | dibuat otomatis oleh API |
-| `name` | string | wajib, maksimal 100 karakter |
-| `category` | string | opsional |
-| `quantity` | integer | `>= 0`, default 0 |
-| `location` | string | opsional |
-| `min_stock` | integer | `>= 0`, default 0 |
-| `updated_at` | string | waktu UTC format ISO 8601, diisi oleh API |
-
-## Endpoint
+Base URL: `http://<DNS load balancer>` (contoh saat pengujian: `http://inventory-alb-999869549.us-east-1.elb.amazonaws.com`).
 
 | Operasi | Endpoint | Berhasil | Gagal |
 | --- | --- | --- | --- |
-| Create | `POST /items` | 201 + data barang | 400 (validasi) |
+| Create | `POST /items` | 201 + data barang | 400 validasi, 413 body > 64 KB |
 | Read | `GET /items/{item_id}` | 200 + data barang | 404 |
 | Update | `PUT /items/{item_id}` | 200 + data barang | 400, 404 |
 | Delete | `DELETE /items/{item_id}` | 200 `{"deleted": id}` | 404 |
-| List (tambahan) | `GET /items` | 200 `{items, count}` | tidak ada |
+| List | `GET /items` | 200 `{items, count}` | – |
+| Health | `GET /health` | 200 `{"status": "ok"}` | – |
 
-Contoh pemanggilan:
+Contoh:
 
 ```bash
 curl -X POST "$API_URL/items" -H 'Content-Type: application/json' \
-  -d '{"name":"Oscilloscope","category":"Peralatan lab","quantity":3,"location":"Lab 2","min_stock":1}'
+  -d '{"name":"Oscilloscope","category":"Lab equipment","quantity":3,"location":"Lab 2","min_stock":1}'
 ```
 
-## Hasil uji di AWS
-
-Uji dengan `scripts/smoke-test.sh` terhadap Function URL yang sudah di-deploy (output lengkap di `evidence/smoke-test.txt`):
-
-| Langkah | Status yang diharapkan | Hasil |
-| --- | --- | --- |
-| `POST /items` | 201 | 201 |
-| `GET /items/{item_id}` | 200 | 200 |
-| `PUT /items/{item_id}` | 200 | 200 |
-| `GET /items` | 200 | 200 |
-| `DELETE /items/{item_id}` | 200 | 200 |
-| `GET` setelah dihapus | 404 | 404 |
-| `POST` tanpa `name` | 400 | 400 |
-
-Catatan: sandbox menghapus semua resource di akhir setiap sesi, sehingga URL API tidak aktif lagi setelah sesi berakhir.
-Screenshot dan output di `evidence/` adalah bukti bahwa sistem berjalan.
-
-## Keamanan dan IAM
-
-- Lambda memakai **LabRole**, peran yang sudah disediakan sandbox (peran IAM baru tidak bisa dibuat).
-- Akses hanya lewat HTTPS melalui Function URL. Pada tahap ini belum ada autentikasi (auth type `NONE`); autentikasi (misalnya `AWS_IAM` atau API key di API Gateway) adalah pengembangan berikutnya.
-- Bucket S3 tidak dibuka untuk publik; hanya Lambda (lewat LabRole) yang membaca dan menulisnya.
-- Tidak ada kredensial yang disimpan di repo ini (lihat `.gitignore`).
-- Lambda tidak ditempatkan di dalam VPC, sehingga tidak butuh NAT Gateway.
-- Input divalidasi: nama wajib diisi, `quantity` dan `min_stock` harus bilangan bulat tidak negatif, teks dibatasi panjangnya.
+Entitas `item`: `item_id` (UUID, dibuat API), `name` (wajib, maks. 100 karakter), `category`, `quantity` (integer ≥ 0),
+`location`, `min_stock` (integer ≥ 0), `updated_at` (ISO 8601 UTC).
 
 ## Struktur repositori
 
 ```
-app/handler.py            Handler Lambda: routing, validasi, respons
-app/repository.py         Akses penyimpanan: DynamoRepository dan S3Repository
-tests/                    Unit test (tanpa AWS), 38 tes
-Dockerfile                Image Lambda (base image python:3.12), elemen Track B
-docs/design-brief.md      Design brief
-docs/deployment-plan.md   Langkah deploy yang dijalankan dan daftar bukti
-docs/architecture.png     Diagram arsitektur
-scripts/smoke-test.sh     Menguji endpoint yang sudah di-deploy
-events/                   Contoh event Lambda
-evidence/                 Screenshot dan output tes dari AWS
+app/handler.py          Routing, validasi, dan respons (dipakai Lambda maupun container)
+app/repository.py       Penyimpanan: S3Repository (as-built) dan DynamoRepository (rancangan)
+app/server.py           Server HTTP untuk container ECS, termasuk GET /health
+tests/                  Unit test tanpa AWS (44 tes)
+Dockerfile              Image container ECS (python:3.12-slim, user non-root)
+Dockerfile.lambda       Image Lambda dari rancangan Week 12
+requirements.txt        Dependensi runtime (boto3)
+deploy/taskdef.json     Task definition ECS Fargate (file konfigurasi deployment)
+docs/deployment-plan.md Langkah deployment dan cleanup lengkap
+scripts/smoke-test.sh   Uji fungsional semua endpoint
+scripts/cleanup.sh      Menghapus semua resource proyek ini dari AWS
+evidence/final/         Bukti pengujian tugas akhir
+evidence/               Bukti Week 12 (sandbox)
 ```
 
-## Menjalankan tes secara lokal
+## Menjalankan secara lokal
 
 ```bash
-python3 -m unittest discover -s tests -t . -v
+python3 -m unittest discover -s tests -t .           # 44 tes, tanpa AWS
+docker build -t inventory-api:local .
+docker run --rm -p 8080:8080 -e BUCKET_NAME=<bucket> -e AWS_REGION=us-east-1 \
+  --env-file <file kredensial sementara> inventory-api:local
+curl http://localhost:8080/health
 ```
 
-Tes memakai penyimpanan tiruan (dalam memori, DynamoDB tiruan, S3 tiruan), jadi tidak butuh AWS maupun boto3.
+## Deployment
 
-## Deploy
+Langkah lengkap ada di [docs/deployment-plan.md](docs/deployment-plan.md). Ringkasnya:
 
-Langkah lengkap yang dijalankan ada di [docs/deployment-plan.md](docs/deployment-plan.md). Ringkasannya:
+1. Buat bucket S3 dan repository ECR.
+2. `docker build`, lalu `docker push` image ke ECR dengan tag `v1`.
+3. Buat dua security group: ALB (port 80 dari internet) dan task (port 8080 hanya dari ALB).
+4. Buat ALB, target group (`/health`), dan listener HTTP :80.
+5. Buat cluster ECS, daftarkan `deploy/taskdef.json`, lalu buat service dengan 2 task di dua subnet publik.
+6. Uji dengan `scripts/smoke-test.sh`.
 
-1. Buat bucket S3 `inventory-items-<account-id>`.
-2. Kemas `app/` menjadi zip dan buat fungsi Lambda `inventory-api` dengan LabRole dan `BUCKET_NAME`.
-3. Buat Lambda Function URL beserta izin aksesnya.
-4. Uji dengan `scripts/smoke-test.sh`.
-5. Build Docker image dan uji jalan secara lokal.
+## Hasil pengujian
 
-## Catatan budget
+| Uji | Cara | Hasil | Bukti |
+| --- | --- | --- | --- |
+| Fungsional | `smoke-test.sh` lewat ALB | 201, 200, 200, 200, 200, 404, 400 sesuai harapan | `evidence/final/01-smoke-test.txt`, `02-smoke-test.png` |
+| Persistensi | Buat barang, ganti semua task (`--force-new-deployment`), baca lagi | Kedua task berganti ID; barang tetap terbaca (200, data identik) | `07-persistence-test.txt`, `08-persistence-test.png` |
+| Keamanan | Akses langsung ke task, akses S3 tanpa kredensial, input tidak valid, cek kredensial di repo | Task timeout; S3 403; 400/400/413/404/405; tidak ada kredensial | `09-security-test.txt`, `10-security-test.png` |
+| Failure/recovery | Matikan 1 task sambil memanggil API setiap detik selama 180 detik | 180/180 request 200; ECS membuat task pengganti dalam ±12 detik; 2/2 healthy | `11-failure-recovery-test.txt`, `11-recovery-requests.log`, `12-failure-recovery.png` |
 
-Lambda, Function URL, dan S3 berbayar per pemakaian, dan sandbox menghapus semua resource di akhir sesi.
-Tidak ada EC2, RDS, load balancer, atau NAT Gateway, sehingga tidak ada biaya yang berjalan saat sistem tidak dipakai.
+## Keamanan
 
-## Status
+- **Jaringan:** task hanya menerima port 8080 dari security group ALB; akses langsung ke IP task diblokir.
+- **Data:** bucket S3 dengan Block Public Access aktif dan enkripsi SSE-S3 (AES256); objek tidak bisa dibaca publik.
+- **Identitas:** container memakai `PipelineRole` lewat task role, tanpa access key di kode, image, atau repositori.
+- **Aplikasi:** validasi input, batas body 64 KB, pesan error internal tidak dibocorkan, container berjalan sebagai user non-root.
+- **Keterbatasan:** listener masih HTTP (belum HTTPS) dan API belum memakai autentikasi. Lab tidak menyediakan domain
+  dan sertifikat ACM; HTTPS dan autentikasi adalah pengembangan berikutnya.
 
-- [x] Desain dan diagram arsitektur
-- [x] Kode awal dan unit test (38 tes lulus)
-- [x] Resource AWS dibuat (S3, Lambda, Function URL)
-- [x] Konektivitas terverifikasi (bukti di `evidence/`)
-- [x] Docker image di-build dan diuji secara lokal
+## Trade-offs
+
+- **ECS Fargate vs Lambda:** Fargate selalu menyala (biaya per jam) tetapi tidak ada cold start dan cocok dengan Docker.
+  Lambda lebih murah untuk trafik kecil, tetapi tidak bisa dipakai di lab ini.
+- **S3 vs DynamoDB:** S3 sangat tahan lama dan murah, tetapi tidak mendukung query; `GET /items` membaca semua objek,
+  cukup untuk skala kecil. DynamoDB lebih tepat untuk data besar.
+- **2 task di 2 AZ:** biaya dua kali lipat dibanding satu task, tetapi API tetap melayani saat satu task atau satu AZ bermasalah.
+- **Subnet publik dengan IP publik:** lab tidak punya NAT Gateway, jadi task butuh IP publik untuk mengakses ECR dan S3;
+  akses masuk tetap dibatasi security group.
+
+## Cleanup
+
+Setelah bukti dan video selesai, hapus semua resource proyek ini:
+
+```bash
+bash scripts/cleanup.sh
+```
+
+Skrip menghapus service dan cluster ECS, task definition, ALB, target group, security group, repository ECR, isi dan bucket S3,
+serta log group. Resource bawaan lab (`MonolithicAppServer`, `supplierdb`, `PipelineRole`, `LabVPC`) tidak disentuh.
+Detail dan cara memeriksa hasilnya ada di [docs/deployment-plan.md](docs/deployment-plan.md#cleanup).
+
+## Riwayat
+
+Tahap Week 12 (desain dan setup) memakai AWS Academy Cloud Foundations Sandbox dengan Lambda Function URL dan S3.
+Buktinya tetap disimpan di `evidence/` sebagai riwayat.
